@@ -7,37 +7,37 @@ class SessionHandler implements \SessionHandlerInterface
     /**
      * @brief tableName
      **/
-    protected $tableName = "auth_sessions";
+    protected string $tableName = "auth_sessions";
 
     /**
      * @brief sessionLock
      **/
-    protected $sessionLock = null;
+    protected ?string $sessionLock = null;
 
     /**
      * @brief sessionData
      **/
-    protected $sessionData = "";
+    protected string $sessionData = "";
 
     /**
      * @brief pdo
      **/
-    protected $pdo;
+    protected \PDO|\Depage\Db\Pdo $pdo;
 
     /**
      * @brief lockWaitTime
      **/
-    protected $lockWaitTime = 10;
+    protected int $lockWaitTime = 10;
 
     /**
      * @brief seqno
      **/
-    protected $seqno = 0;
+    protected int $seqno = 0;
 
     // {{{ register()
-    public static function register($pdo, $localWaitTime = 10)
+    public static function register(\PDO|\Depage\Db\Pdo $pdo, int $localWaitTime = 10): void
     {
-        $class = __CLASS__;
+        $class = static::class;
 
         $handler = new $class($pdo, $localWaitTime);
 
@@ -47,11 +47,9 @@ class SessionHandler implements \SessionHandlerInterface
     // {{{ __construct()
     /**
      * @brief __construct
-     *
-     * @param mixed $pdo
      * @return void
      **/
-    protected function __construct($pdo, $localWaitTime = 10)
+    protected function __construct(\PDO|\Depage\Db\Pdo $pdo, int $localWaitTime = 10)
     {
         $this->pdo = $pdo;
         $this->lockWaitTime = $localWaitTime;
@@ -59,6 +57,8 @@ class SessionHandler implements \SessionHandlerInterface
         if (isset($pdo->prefix)) {
             $this->tableName = $pdo->prefix . "_" . $this->tableName;
         }
+
+        $this->tableName = $this->quoteIdentifier($this->tableName);
     }
     // }}}
 
@@ -70,7 +70,7 @@ class SessionHandler implements \SessionHandlerInterface
      * @param string $name
      * @return bool
      **/
-    public function open($save_path, $name):bool
+    public function open(string $save_path, string $name): bool
     {
         return true;
     }
@@ -81,11 +81,10 @@ class SessionHandler implements \SessionHandlerInterface
      *
      * @return bool
      **/
-    public function close():bool
+    public function close(): bool
     {
-        if ($this->lockWaitTime > 0) {
-            // release session lock
-            $result = $this->pdo->query("SELECT RELEASE_LOCK(\"$this->sessionLock\")");
+        if ($this->lockWaitTime > 0 && $this->sessionLock !== null) {
+            $result = $this->pdo->query("SELECT RELEASE_LOCK(" . $this->pdo->quote($this->sessionLock) . ")");
         }
 
         return true;
@@ -98,15 +97,15 @@ class SessionHandler implements \SessionHandlerInterface
      * @param string $sessionId
      * @return string
      **/
-    public function read($sessionId):string|false
+    public function read(string $sessionId): string|false
     {
         if ($this->lockWaitTime > 0) {
-            // aquire session lock
-            $this->sessionLock = $this->pdo->quote("session_$sessionId");
-            $result = $this->pdo->query("SELECT GET_LOCK(\"$this->sessionLock\", $this->lockWaitTime)");
+            $this->sessionLock = "session_$sessionId";
+            $result = $this->pdo->query("SELECT GET_LOCK(" . $this->pdo->quote($this->sessionLock) . ", $this->lockWaitTime)");
 
             if (!$result || $result->fetchColumn() != 1) {
-                die("could not obtain session lock!");
+                error_log("Could not obtain session lock for $sessionId");
+                return false;
             }
         }
 
@@ -120,9 +119,9 @@ class SessionHandler implements \SessionHandlerInterface
                 sid = :sid
             LIMIT 1"
         );
-        $query->execute(array(
+        $query->execute([
             ':sid' => $sessionId,
-        ));
+        ]);
         $result = $query->fetchObject();
 
         if ($result) {
@@ -143,7 +142,7 @@ class SessionHandler implements \SessionHandlerInterface
      * @param string $sessionData
      * @return bool
      **/
-    public function write($sessionId, $sessionData):bool
+    public function write(string $sessionId, string $sessionData): bool
     {
         // only update timestamp when session data has not changed
         if ($this->sessionData === $sessionData) {
@@ -179,7 +178,7 @@ class SessionHandler implements \SessionHandlerInterface
                 seqno = IF(seqno = :seqno3, seqno + 1, VALUES(seqno))
                 "
         );
-        $query->execute(array(
+        $query->execute([
             ':sid' => $sessionId,
             ':ip' => \Depage\Http\Request::getRequestIp(),
             ':useragent' => $_SERVER['HTTP_USER_AGENT'] ?? "",
@@ -188,7 +187,7 @@ class SessionHandler implements \SessionHandlerInterface
             ':seqno1' => $this->seqno,
             ':seqno2' => $this->seqno,
             ':seqno3' => $this->seqno,
-        ));
+        ]);
 
         return true;
     }
@@ -200,7 +199,7 @@ class SessionHandler implements \SessionHandlerInterface
      * @param string $sessionId
      * @return bool
      **/
-    public function destroy($sessionId):bool
+    public function destroy(string $sessionId): bool
     {
         // logout user -> load user first
         if (class_exists("\\Depage\\Auth\\User")) {
@@ -224,9 +223,9 @@ class SessionHandler implements \SessionHandlerInterface
             WHERE
                 sid = :sid"
         );
-        $query->execute(array(
+        $query->execute([
             ':sid' => $sessionId,
-        ));
+        ]);
 
         return true;
     }
@@ -238,23 +237,28 @@ class SessionHandler implements \SessionHandlerInterface
      * @param mixed $maxlifetime
      * @return true
      **/
-    public function gc($maxlifetime):int|false
+    public function gc(int $maxlifetime): int
     {
         $count = 0;
 
+        if ($maxlifetime < 1) {
+            return 0;
+        }
+
         // destroy every session of loggedin users
+        // lpad users first, so we can call onLogout() for every user
         $query = $this->pdo->prepare(
             "SELECT
                 sid
             FROM
-                $this->tableName
+                {$this->tableName}
             WHERE
                 userid IS NOT NULL AND
-                dateLastUpdate < DATE_SUB(NOW(), INTERVAL :maxlifetime SECOND)"
+                dateLastUpdate < DATE_SUB(NOW(), INTERVAL :gcMaxlifetime SECOND)"
         );
-        $query->execute(array(
-            ':maxlifetime' => $maxlifetime,
-        ));
+        $query->execute([
+            ':gcMaxlifetime' => $maxlifetime,
+        ]);
 
         while ($result = $query->fetchObject()) {
             $this->destroy($result->sid);
@@ -262,15 +266,27 @@ class SessionHandler implements \SessionHandlerInterface
         }
 
         // delete remaining sessions
-        $result = $this->pdo->query(
+        $deleteQuery = $this->pdo->prepare(
             "DELETE FROM
-                $this->tableName
-            WHERE
+                {$this->tableName}
+             WHERE
                 userid IS NULL AND
-                dateLastUpdate < DATE_SUB(NOW(), INTERVAL $maxlifetime SECOND)"
+                dateLastUpdate < DATE_SUB(NOW(), INTERVAL :gcMaxlifetime SECOND)"
         );
+        $deleteQuery->execute([':gcMaxlifetime' => $maxlifetime]);
+        $count += $deleteQuery->rowCount();
 
         return $count;
+    }
+    // }}}
+
+    // {{{ quoteIdentifier()
+    /**
+     * @return string
+     */
+    private function quoteIdentifier(string $name): string
+    {
+        return '`' . $name . '`';
     }
     // }}}
 }
