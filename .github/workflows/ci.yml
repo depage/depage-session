@@ -48,5 +48,10 @@ jobs:
 
       - uses: ramsey/composer-install@v4
 
+      # DEPAGE_REQUIRE_DATABASE=1 turns the "no test database available" skip
+      # into a failure: the database is a service container here, so a run
+      # without one means the service did not start and must not look green.
       - name: Run tests
+        env:
+          DEPAGE_REQUIRE_DATABASE: "1"
         run: vendor/bin/phpunit --no-coverage --configuration Tests/PhpUnit.xml Tests/

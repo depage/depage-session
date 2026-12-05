@@ -35,6 +35,7 @@ class SessionHandlerTest extends TestCase
         $this->pdo = depage_test_pdo('dp');
 
         if ($this->pdo === null) {
+            depage_test_require_database();
             $this->markTestSkipped('no test database available');
         }
 
