@@ -3,3 +3,7 @@
 /Tests/.phpunit.cache/
 /.php-cs-fixer.cache
 .DS_Store
+
+# doxygen theme and generated documentation
+/Docs/depage-docu/
+/Docs/html/
