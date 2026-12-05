@@ -34,6 +34,23 @@ class SessionHandler implements \SessionHandlerInterface
      **/
     protected int $seqno = 0;
 
+    /**
+     * @brief logger, resolved on first use by getLogger()
+     **/
+    private ?object $logger = null;
+
+    /**
+     * @brief whether the logger has already been resolved
+     **/
+    private bool $loggerResolved = false;
+
+    /**
+     * @brief test hook: set by the test suite to inject a logger, so that
+     *        logging can be verified without the depage bootstrap
+     * @var object|null
+     **/
+    public static $injectedLogger = null;
+
     // {{{ register()
     public static function register(\PDO|\Depage\Db\Pdo $pdo, int $localWaitTime = 10): void
     {
@@ -205,12 +222,7 @@ class SessionHandler implements \SessionHandlerInterface
         if (class_exists("\\Depage\\Auth\\User")) {
             $user = \Depage\Auth\User::loadBySid($this->pdo, $sessionId);
             if ($user) {
-                if (class_exists('Depage\Log\Log')) {
-                    $log = new \Depage\Log\Log();
-                    $log->log("logging out $user->name ($user->fullname)");
-                } else {
-                    error_log("logging out $user->name ($user->fullname)");
-                }
+                $this->log("logging out $user->name ($user->fullname)");
 
                 $user->onLogout($sessionId);
             }
@@ -287,6 +299,68 @@ class SessionHandler implements \SessionHandlerInterface
     private function quoteIdentifier(string $name): string
     {
         return '`' . $name . '`';
+    }
+    // }}}
+    // {{{ log()
+    /**
+     * writes a message to the depage log
+     *
+     * the depage log is used automatically when Depage\Log\Log is available,
+     * which is the case inside depage-cms. when the class is not available, or
+     * when it cannot be constructed because the depage bootstrap did not run,
+     * the message goes to the php error log instead: logging must never break
+     * the session handling.
+     *
+     * @param mixed $message  message, or an object to log
+     * @param string $type    log level, e.g. "debug", "info", "warning"
+     * @return void
+     **/
+    protected function log($message, string $type = "debug"): void
+    {
+        $log = $this->getLogger();
+
+        if ($log !== null) {
+            $log->log($message, $type);
+        } else {
+            error_log((string) $message);
+        }
+    }
+    // }}}
+    // {{{ getLogger()
+    /**
+     * resolves the logger once and caches the result
+     *
+     * Depage\Log\Log is constructed lazily, because it reads constants from
+     * the depage bootstrap that are not necessarily defined when this library
+     * is used standalone. a failed construction is cached as well, so a broken
+     * logger is not retried on every call.
+     *
+     * @return \Depage\Log\Log|null
+     **/
+    private function getLogger(): ?object
+    {
+        if (self::$injectedLogger !== null) {
+            return self::$injectedLogger;
+        }
+
+        if ($this->logger !== null || $this->loggerResolved) {
+            return $this->logger;
+        }
+
+        $this->loggerResolved = true;
+
+        if (!class_exists('\Depage\Log\Log')) {
+            return null;
+        }
+
+        try {
+            $this->logger = new \Depage\Log\Log();
+        } catch (\Throwable $e) {
+            // the logger needs the depage bootstrap, which is not running
+            $this->logger = null;
+        }
+
+        return $this->logger;
     }
     // }}}
 }
