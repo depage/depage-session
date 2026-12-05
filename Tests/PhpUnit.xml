@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.5/phpunit.xsd"
+         bootstrap="Bootstrap.php"
+         cacheDirectory=".phpunit.cache"
+         colors="true">
+    <php>
+        <!--
+          Database connection for the session tests. The values below are the
+          defaults; every one of them can be overridden by an environment
+          variable of the same name (DB_DSN, DB_USER, DB_PASSWD) without
+          editing this file. Example:
+
+              DB_DSN="mysql:host=127.0.0.1;dbname=test_db"
+
+          Tests that need a database are skipped when the connection fails.
+        -->
+        <var name="DB_DSN" value="mysql:host=host.docker.internal;dbname=test_db"/>
+        <var name="DB_USER" value="test_db_user"/>
+        <var name="DB_PASSWD" value="test_db_password"/>
+    </php>
+    <testsuites>
+        <testsuite name="depage-session">
+            <directory suffix="Test.php">.</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>../</directory>
+        </include>
+        <exclude>
+            <directory>../Tests</directory>
+            <directory>../vendor</directory>
+        </exclude>
+    </source>
+</phpunit>

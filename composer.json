@@ -6,17 +6,23 @@
     "keywords": [
         "session"
     ],
-"require": {
-          "php": ">=8.3"
-      },
+    "require": {
+        "php": ">=8.3",
+        "depage/db": "dev-master",
+        "depage/http": "dev-master"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.5"
+    },
     "autoload": {
-        "psr-4": { "Depage\\Session\\": "" }
+        "psr-4": {
+            "Depage\\Session\\": ""
+        }
     },
     "support": {
         "email": "info@depage.net",
         "source": "https://github.com/depage/depage-session",
         "issues": "https://github.com/depage/depage-session/issues"
-
     },
     "time": "2014-10-16",
     "license": [
