@@ -31,6 +31,11 @@ class SessionHandler implements \SessionHandlerInterface
 
     /**
      * @brief seqno
+     *
+     * the sequence number of the session row, loaded by read() and advanced by
+     * every write() that stores new data. it is the compare-and-swap value of
+     * write(): a write whose seqno no longer matches the row is dropped, so a
+     * request that read an older session cannot overwrite a newer one.
      **/
     protected int $seqno = 0;
 
@@ -155,6 +160,25 @@ class SessionHandler implements \SessionHandlerInterface
     /**
      * @brief write
      *
+     * stores the session data, but only if no other request has written the
+     * session in the meantime.
+     *
+     * write() compares the seqno it loaded in read() against the seqno of the
+     * stored row. when they differ, another request has written the session
+     * since this one read it, and this write is dropped: the stored data and
+     * the stored seqno are both kept. the write still returns true, because
+     * dropping a stale write is not an error.
+     *
+     * this is what makes concurrent requests safe without a lock. depage-cms
+     * registers the handler with a lockWaitTime of 0, so no GET_LOCK is taken
+     * and this comparison is the only thing preventing a slower request from
+     * clobbering a faster one.
+     *
+     * the consequence for callers is that a request which read the session,
+     * then waited on something slow, and only then modified $_SESSION, may
+     * lose that modification. the session data of such a request is the state
+     * at the time of read(), not at the time of the write.
+     *
      * @param string $sessionId
      * @param string $sessionData
      * @return bool
@@ -190,9 +214,9 @@ class SessionHandler implements \SessionHandlerInterface
                 dateLastUpdate = NOW(),
                 useragent = :useragent
             ON DUPLICATE KEY UPDATE
-                sessionData = IF(seqno = :seqno2, :data2, VALUES(sessionData)),
+                sessionData = IF(seqno = :seqno2, :data2, sessionData),
                 dateLastUpdate = NOW(),
-                seqno = IF(seqno = :seqno3, seqno + 1, VALUES(seqno))
+                seqno = IF(seqno = :seqno3, seqno + 1, seqno)
                 "
         );
         $query->execute([
@@ -205,6 +229,12 @@ class SessionHandler implements \SessionHandlerInterface
             ':seqno2' => $this->seqno,
             ':seqno3' => $this->seqno,
         ]);
+
+        // the write went through, so this handler now holds the stored state.
+        // without this, a second write() in the same request is compared
+        // against the data that was read instead of the data that was written.
+        $this->sessionData = $sessionData;
+        $this->seqno++;
 
         return true;
     }
