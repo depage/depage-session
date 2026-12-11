@@ -14,8 +14,8 @@
 
     "require": {
         "php": ">=8.3",
-        "depage/db": "dev-master",
-        "depage/http": "dev-master"
+        "depage/db": "dev-main",
+        "depage/http": "dev-main"
     },
     "require-dev": {
         "php-cs-fixer/shim": "^3.86",
