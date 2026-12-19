@@ -1,7 +1,6 @@
 {
     "name": "depage/session",
     "description": "depage-session.",
-    "version": "1.5.0-beta.1",
     "type": "library",
     "keywords": [
         "session"
@@ -14,8 +13,8 @@
 
     "require": {
         "php": ">=8.3",
-        "depage/db": "dev-main",
-        "depage/http": "dev-main"
+        "depage/db": "^2.0",
+        "depage/http": "^1.0"
     },
     "require-dev": {
         "php-cs-fixer/shim": "^3.86",
